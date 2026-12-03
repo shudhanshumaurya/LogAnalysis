@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>OMS Trace</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one working column — header, sources, filters, tabbed table, rules footnote. Terminal-desk palette, tick-green accent. */
+:root{
+ --bg:#f3f5f4;--panel:#ffffff;--line:#d5dcd9;--fg:#16201c;--muted:#5d6b66;--accent:#0f7a55;--accent-soft:#dcefe7;--mark:#b4630a;
+ --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121816;--panel:#1a2320;--line:#2c3934;--fg:#e3ebe7;--muted:#93a39d;--accent:#4fd1a0;--accent-soft:#1d3a2f;--mark:#f0a54a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121816;--panel:#1a2320;--line:#2c3934;--fg:#e3ebe7;--muted:#93a39d;--accent:#4fd1a0;--accent-soft:#1d3a2f;--mark:#f0a54a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5}
+.wrap{max-width:1400px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:20px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}
+.brand{font-family:var(--mono);font-weight:500;color:var(--accent);letter-spacing:.04em}
+h1{font-size:22px;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0}
+header p{margin:0;color:var(--muted);flex-basis:100%}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;display:grid;gap:12px;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row.between{justify-content:space-between}
+button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);color:var(--panel);border-color:var(--accent);font-weight:500}
+#drop{border:1px dashed var(--line);border-radius:8px;padding:14px;display:grid;gap:8px}
+#drop.drag{border-color:var(--accent);background:var(--accent-soft)}
+#status{color:var(--muted);font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;background:var(--accent-soft);border-radius:999px;padding:2px 4px 2px 10px}
+.chip button{padding:0 7px;border:0;background:transparent}
+#filters,#options{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+#filters label,#options label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+select,input[type=text],input:not([type]){font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0;max-width:100%}
+#options>div{flex-basis:100%;font-size:13px;color:var(--muted)}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:6px;padding:8px 12px;display:grid}
+.stat small{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.stat strong{font-family:var(--mono);font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);padding-bottom:8px}
+#tabs button{border-color:transparent;background:transparent}
+#tabs button.active{background:var(--accent-soft);border-color:var(--accent);color:var(--fg);font-weight:500}
+#results{overflow-x:auto;min-width:0}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;white-space:nowrap;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+td{padding:7px 10px;border-bottom:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:hover td{background:var(--accent-soft)}
+.rowbtn{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline;font-family:var(--mono)}
+#count{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+details{color:var(--muted);font-size:13px}
+details summary{cursor:pointer;color:var(--fg);font-weight:500}
+details p{max-width:75ch}
+dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;max-width:min(900px,calc(100vw - 32px));width:100%;padding:16px}
+dialog::backdrop{background:rgb(0 0 0 / .45)}
+#columnGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;margin:12px 0}
+#columnGrid label{display:flex;gap:8px;align-items:center;font-size:13px}
+pre{font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:60vh;overflow:auto;background:var(--bg);border-radius:6px;padding:12px}
+</style>
+<div class="wrap">
+ <header><span class="brand">≋ OMS Trace</span><h1>Strategy analysis</h1><p>Follow each order from NEW to fill, and compare request timing per strategy. Logs are parsed in your browser and never uploaded.</p></header>
+ <section aria-labelledby="h-src">
+  <div class="row between"><h2 id="h-src">Log sources</h2><div class="row"><button id="add" class="primary">Add log files</button><button id="demo">Load example</button></div></div>
+  <div id="drop"><div id="files" class="row"></div><div id="status"></div></div>
+  <input type="file" id="picker" multiple hidden>
+ </section>
+ <section aria-labelledby="h-ws">
+  <div class="row between"><h2 id="h-ws">Analysis workspace</h2><button id="reset">Reset filters</button></div>
+  <div id="filters"></div>
+  <div id="stats"></div>
+  <div id="tabs"></div>
+  <div id="options"></div>
+  <div id="results"></div>
+  <div class="row between"><span id="count"></span><div class="row"><button id="prev">Previous</button><button id="next">Next</button></div></div>
+ </section>
+ <details>
+  <summary>Timing and matching rules</summary>
+  <p>Each file is an independent session. Dated entries are partitioned by calendar day; time-only logs start a new segment when the clock moves backward by more than six hours.</p>
+  <p>Requests are grouped into orders by day, strategy, agent and QT_OrderID (ClOrdID when there is no QT id). A second NEW on the same id starts a new order. Opening a spread shows the full lifecycle of every order with a request in that spread's window, from NEW through fills or cancel; ● marks the requests inside the window. Fills that carry only the order id attach to the order and are priced against the last request sent before the fill.</p>
+  <p>Dispatch is OMS request to EXCH_ORDER_REQUEST. Gateway round trip is EXCH_ORDER_REQUEST to exchange response. End-to-end is OMS request to acknowledgement. First trade is request to first linked TRADE. Fill size is read from LastQty, FillQty, TradeQty, LastShares or Quantity. P95 uses nearest rank; variance is population variance. Times use the log clock.</p>
+ </details>
+</div>
+<dialog id="columnDialog"><h2>Request columns</h2><div id="columnGrid"></div><div class="row"><button id="applyColumns" class="primary">Apply columns</button><button id="cancelColumns">Cancel</button></div></dialog>
+<dialog id="detail"><div class="row between"><h2>Source trace</h2><button id="close">Close</button></div><pre id="trace"></pre></dialog>
+<script>
+"use strict";
+function parseFile(text,file){
+ const events=[], requests=[], orders=[], byId=new Map(), orderByKey=new Map();
+ const fields=['qt','cl','ex'];
+ const aliases={qt:'qt_orderid',cl:'clordid',ex:'exchorderid',strategy:'strategy',agent:'agent',sender:'sendercomp',security:'securityid',exchange:'exchangename',price:'price',side:'side',variance:'variance'};
+ let skipped=0, segment=0, previousTime=0;
+ text.split(/\r?\n/).forEach((raw,i)=>{
+  if(!raw.trim())return;
+  const m=raw.match(/(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{1,2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?\s*\[([\w -]+)\]\s*(.*)/);
+  const e={file,line:i+1,raw};events.push(e);
+  if(!m){e.tag='UNPARSED';skipped++;return}
+  e.date=m[1]||'';e.time=m[2]+':'+m[3]+':'+m[4]+(m[5]?'.'+m[5]:'');e.ns=((+m[2]*60+(+m[3]))*60+(+m[4]))*1e9+Number((m[5]||'').padEnd(9,'0'));e.tag=m[6].trim().toUpperCase();
+  if(!m[1] && previousTime-e.ns>6*3600e9)segment++;
+  previousTime=e.ns;
+  if(!e.date)e.date=String(segment).padStart(8,'0');
+  const kv=Object.fromEntries([...m[7].matchAll(/(?:^|,\s*)([\w ]+):\s*([^,]*)/g)].map(x=>[x[1].trim().toLowerCase(),x[2].trim()]));
+  for(const [k,v] of Object.entries(aliases))e[k]=kv[v]||'';
+  e.ex=e.ex||kv.exchordid||'';
+  e.qty=kv.quantity||'';
+  // Fill size on TRADE lines: prefer an explicit last/fill quantity over the order quantity.
+  e.fillQty=kv.lastqty||kv.fillqty||kv.tradeqty||kv.lastshares||kv.quantity||'';
+  const first=m[7].split(',')[0].trim();if(/_(REQUEST|RESPONSE)$/.test(e.tag)&&first&&!first.includes(':'))e.strategy=first;
+  if(['INFO','WARNING','ERROR'].includes(e.tag)){
+   const body=m[7], spread=body.match(/^([^\s:]+) spreadId-\s*(\d+)\s+target-\s*(-?[\d.]+)/i);
+   e.strategy=spread?.[1]||body.match(/^Strategy:\s*([^\s,]+)/i)?.[1]||'';
+   e.agent=body.match(/for instance:\s*([^\s,|]+)/i)?.[1]||'';
+   if(spread){e.spread=spread[2];e.target=spread[3]}
+  }
+  e.status=(kv.execstatus||kv.orderstatus||'').toUpperCase();e.type=(kv.requesttype||'').toUpperCase();
+ });
+ const names=new Set();
+ for(const e of events){
+  const created=e.raw.match(/\[INFO\]\s+([^\s:,]+): Strategy created\b/);
+  if(created)names.add(created[1]);
+  if(e.strategy && !/[\s,:]/.test(e.strategy) && (e.spread || (e.agent && (e.qt||e.cl) && /_(REQUEST|RESPONSE)$/.test(e.tag))))names.add(e.strategy);
+ }
+ for(const e of events)if(!names.has(e.strategy))e.strategy='';
+ for(const e of events){if(e.strategy||!e.raw)continue;const name=e.raw.match(/\[(?:INFO|WARNING|ERROR)\]\s+([^\s:]+):/)?.[1];if(names.has(name))e.strategy=name}
+ const byTime=(a,b)=>a.date.localeCompare(b.date)||a.ns-b.ns||a.line-b.line;
+ const chronological=events.filter(e=>e.ns!==undefined).sort(byTime);
+ function keys(e){return fields.filter(k=>e[k]&&e[k]!=='0').map(k=>JSON.stringify([e.date,k,e[k]]))}
+ function index(r,e){for(const key of keys(e)){if(!byId.has(key))byId.set(key,new Set());byId.get(key).add(r)}}
+ for(const e of chronological){
+  const start=/^(NEW|MODIFY|CANCEL)_REQUEST$/.exec(e.tag);
+  if(start){
+   e.type=start[1];const r={start:e,events:[e],type:e.type};
+   // Group requests into orders: same day, strategy, agent and QT_OrderID (ClOrdID if no QT id).
+   // A second NEW on the same id starts a fresh order (recycled id).
+   const id=e.qt&&e.qt!=='0'?e.qt:e.cl&&e.cl!=='0'?e.cl:'line '+e.line;
+   const okey=JSON.stringify([e.date,e.strategy,e.agent,id]);
+   let o=orderByKey.get(okey);
+   if(!o||(r.type==='NEW'&&o.requests.length)){o={id,key:okey,requests:[],extra:[]};orders.push(o);orderByKey.set(okey,o)}
+   o.requests.push(r);r.order=o;e.order=o;
+   requests.push(r);index(r,e);e.owner=r;continue
+  }
+  const sets=keys(e).map(k=>byId.get(k)).filter(Boolean);if(!sets.length)continue;
+  let matches=[...sets[0]].filter(r=>sets.every(s=>s.has(r))&&['strategy','agent','sender','exchange','security',...fields].every(k=>!e[k]||e[k]==='0'||!r.start[k]||r.start[k]==='0'||e[k]===r.start[k]));
+  const stat=e.status||e.tag;
+  const ack={NEW:['NEW','PENDING','REJECTED','NEW_REJECTED'],MODIFY:['MODIFIED','MODIFY_REJECTED'],CANCEL:['CANCELLED','CANCELED','CANCEL_REJECTED']};
+  const send=e.tag==='EXCH_ORDER_REQUEST';
+  const ackType=Object.keys(ack).find(t=>ack[t].includes(stat));
+  if(send)matches=matches.filter(r=>!r.sent&&!r.ack&&(!e.type||r.type===e.type));
+  else if(ackType)matches=matches.filter(r=>r.type===ackType);
+  // Several requests of the SAME order compete (e.g. NEW never linked, then MODIFY):
+  // a send goes to the latest unsent request, an ack to the oldest unacked one of its type.
+  if(matches.length>1&&new Set(matches.map(r=>r.order)).size===1){
+   const open=matches.filter(r=>byTime(r.start,e)<=0).sort((a,b)=>byTime(a.start,b.start));
+   const pick=send?open.filter(r=>!r.sent).pop():ackType?open.find(r=>!r.ack):null;
+   if(pick)matches=[pick];
+  }
+  if(matches.length!==1){
+   // Not tied to one request, but if every candidate is the same order keep it on that order (fills of modified orders).
+   const owners=new Set(matches.map(r=>r.order));
+   if(owners.size===1){const o=[...owners][0];o.extra.push(e);e.order=o}
+   continue;
+  }
+  const r=matches[0];if(send)r.sent=e;if(ackType&&!r.ack)r.ack=e;
+  if(e.tag==='EXCH_ORDER_RESPONSE'&&!r.exchangeResponse)r.exchangeResponse=e;
+  if(e.tag==='UPDATE_RESPONSE'&&!r.updateResponse)r.updateResponse=e;
+  if(e.tag==='PENDING_RESPONSE'&&!r.pendingResponse)r.pendingResponse=e;
+  if(stat==='TRADE'&&!r.trade)r.trade=e;
+  r.events.push(e);e.owner=r;e.order=r.order;index(r,e);
+ }
+ // Order-level lifecycle summary.
+ for(const o of orders){
+  o.events=[...new Set([...o.requests.flatMap(r=>r.events),...o.extra])].sort(byTime);
+  o.newReq=o.requests.find(r=>r.type==='NEW')||null;
+  o.trades=o.events.filter(e=>e.status==='TRADE');
+  o.filled=o.trades.reduce((s,e)=>s+(Number(e.fillQty)||0),0);
+  const sized=o.requests.filter(r=>r.type!=='CANCEL'&&Number(r.start.qty)>0);
+  o.qty=sized.length?Number(sized[sized.length-1].start.qty):null;
+  const st=new Set(o.events.map(e=>e.status));
+  o.status=st.has('FILLED')||(o.qty&&o.filled>=o.qty)?'Filled'
+   :st.has('CANCELLED')||st.has('CANCELED')?'Cancelled'
+   :o.newReq&&['REJECTED','NEW_REJECTED'].includes(o.newReq.ack?.status)?'Rejected'
+   :o.filled>0?'Partially filled':'Working';
+  if(!o.newReq)o.status+=' · NEW not in log';
+ }
+ // Walk backwards so each event points to the next publication for its own strategy.
+ const nextBook=new Map();
+ for(let i=chronological.length-1;i>=0;i--){
+  const e=chronological[i], strategy=e.strategy||e.owner?.start.strategy||e.order?.requests[0].start.strategy;
+  if(!strategy)continue;
+  const key=JSON.stringify([e.date,strategy]);
+  if(e.spread){
+   const later=nextBook.get(key);
+   if(later)later.previous=e;
+   nextBook.set(key,e);
+  }
+  e.book=nextBook.get(key);
+ }
+ return {file,events,requests,orders,skipped,names};
+}
+function latency(r,metric){
+ if(metric==='First trade'){const t=r.trade||(r.type==='NEW'?r.order?.trades[0]:null);return t?(t.ns-r.start.ns)/1000:null}
+ const a=metric==='Gateway round trip'?r.sent:r.start,b=metric==='Dispatch'?r.sent:metric==='Gateway round trip'?r.exchangeResponse:r.ack;
+ return a&&b&&b.ns>=a.ns?(b.ns-a.ns)/1000:null;
+}
+function distribution(xs){
+ if(!xs.length)return {};
+ xs.sort((a,b)=>a-b);const mean=xs.reduce((s,x)=>s+x,0)/xs.length;
+ return {mean,p95:xs[Math.ceil(xs.length*.95)-1],variance:xs.reduce((s,x)=>s+(x-mean)**2,0)/xs.length,min:xs[0],max:xs[xs.length-1]};
+}
+if(typeof module!=='undefined')module.exports={parseFile,latency,distribution};
+
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+}[c]));
+const fmt = x => x == null ? '—' : x.toLocaleString('en-US', {
+    maximumFractionDigits: 3
+});
+const sources = new Map()
+  , filter = {};
+let view = 'Overview'
+  , group = 'strategy'
+  , metric = 'End-to-end'
+  , page = 0
+  , last = []
+  , notice = '';
+const labels = {
+    file: 'Source',
+    strategy: 'Strategy',
+    agent: 'Order agent',
+    type: 'Request',
+    security: 'Security',
+    side: 'Side',
+    sender: 'SenderComp'
+};
+let book = null
+  , spreadQuery = ''
+  , lifecycle = true;
+function gap(a, b) {
+    return a && b && b.ns >= a.ns ? fmt((b.ns - a.ns) / 1000) : '—'
+}
+const qtyText = o => o ? fmt(o.filled) + ' / ' + (o.qty == null ? '?' : fmt(o.qty)) : '—';
+const inWindow = r => book && r.start.book === book ? '● ' + book.spread : '';
+// Reference request for a fill: the request that owns it, else the last request of its order before the fill.
+function refRequest(e) {
+    if (e.owner)
+        return e.owner;
+    const rs = e.order?.requests.filter(r => r.type !== 'CANCEL' && r.start.ns <= e.ns) || [];
+    return rs[rs.length - 1];
+}
+function orderTimes(o) {
+    const n = o.newReq?.start
+      , first = o.trades[0]
+      , done = o.status.startsWith('Filled') ? o.trades[o.trades.length - 1] : null;
+    return [gap(n, first), gap(n, done)];
+}
+const requestFields = [['Strategy', r => r.start.strategy], ['Agent', r => r.start.agent], ['Request type', r => r.type], ['OMS request', r => r.start.time], ['EXCH_ORDER_REQUEST', r => r.sent?.time], ['EXCH_ORDER_RESPONSE (first)', r => r.exchangeResponse?.time], ['PENDING_RESPONSE', r => r.pendingResponse?.time], ['UPDATE_RESPONSE (first)', r => r.updateResponse?.time], ['Request → exchange send µs', r => gap(r.start, r.sent)], ['Exchange round trip µs', r => gap(r.sent, r.exchangeResponse)], ['Exchange response → update µs', r => gap(r.exchangeResponse, r.updateResponse)], ['Request → update µs', r => gap(r.start, r.updateResponse)], ['Request → pending µs', r => gap(r.start, r.pendingResponse)], ['First update status', r => r.updateResponse?.status], ['Price', r => r.start.price], ['Ack status', r => r.ack?.status || 'Unmatched'], ['Selected latency µs', r => fmt(latency(r, metric))], ['ClOrdID', r => r.start.cl], ['Source', r => r.start.file]];
+let visibleFields = new Set(requestFields.slice(0, 12).map( ([name]) => name));
+try {
+    const saved = JSON.parse(localStorage.getItem('oms.requestColumns.v1'));
+    if (Array.isArray(saved))
+        visibleFields = new Set(saved)
+} catch {}
+function chooseRequestColumns() {
+    const dialog = $('columnDialog')
+      , grid = $('columnGrid');
+    grid.replaceChildren();
+    for (const [name] of requestFields) {
+        const label = document.createElement('label')
+          , input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = name;
+        input.checked = visibleFields.has(name);
+        label.append(input, document.createTextNode(name));
+        grid.append(label);
+    }
+    dialog.showModal();
+}
+$('applyColumns').onclick = () => {
+    visibleFields = new Set([...$('columnGrid').querySelectorAll('input:checked')].map(el => el.value));
+    try {
+        localStorage.setItem('oms.requestColumns.v1', JSON.stringify([...visibleFields]))
+    } catch {}
+    $('columnDialog').close();
+    draw();
+}
+;
+$('cancelColumns').onclick = () => $('columnDialog').close();
+function val(e, k) {
+    return e[k] || e.owner?.start[k] || e.order?.requests[0].start[k] || ''
+}
+function select(label, values, current, change, all=false) {
+    const l = document.createElement('label');
+    l.textContent = label;
+    const s = document.createElement('select');
+    if (all)
+        s.add(new Option('All',''));
+    for (const x of values)
+        s.add(new Option(x,x));
+    s.value = current || '';
+    s.onchange = () => change(s.value);
+    l.append(s);
+    return l;
+}
+function draw() {
+    const files = [...sources.values()]
+      , events = files.flatMap(f => f.events)
+      , requests = files.flatMap(f => f.requests);
+    $('files').innerHTML = files.map( (f, i) => '<span class="chip">' + esc(f.file) + ' · ' + fmt(f.events.length) + ' lines <button data-i="' + i + '" aria-label="Remove ' + esc(f.file) + '">×</button></span>').join('');
+    $('files').querySelectorAll('button').forEach(b => b.onclick = () => {
+        sources.delete(files[+b.dataset.i].file);
+        if (book?.file === files[+b.dataset.i].file)
+            book = null;
+        page = 0;
+        notice = '';
+        draw()
+    }
+    );
+    $('status').textContent = notice || (!files.length ? 'Drop one or more text logs here, or load the example to explore.' : fmt(files.reduce( (n, f) => n + f.skipped, 0)) + ' unparsed lines · Original lines available in Events');
+    const pane = $('filters');
+    pane.replaceChildren();
+    for (const [key,label] of Object.entries(labels)) {
+        const values = key === 'strategy' ? [...new Set(files.filter(f => !filter.file || filter.file === f.file).flatMap(f => [...f.names]))].sort() : [...new Set(events.map(e => val(e, key)).filter(Boolean))].sort();
+        if (!values.includes(filter[key]))
+            filter[key] = '';
+        pane.append(select(label, values, filter[key], v => {
+            filter[key] = v;
+            if (key === 'strategy' || key === 'file')
+                book = null;
+            page = 0;
+            draw()
+        }
+        , true));
+    }
+    const q = document.createElement('label');
+    q.textContent = 'Order ID or text';
+    const input = document.createElement('input');
+    input.placeholder = 'Search log lines';
+    input.value = filter.q || '';
+    input.oninput = () => {
+        filter.q = input.value;
+        page = 0;
+        draw();
+        const next = $('filters').querySelector('input');
+        next.focus();
+        next.setSelectionRange(next.value.length, next.value.length)
+    }
+    ;
+    q.append(input);
+    pane.append(q);
+    const pass = e => Object.keys(labels).every(k => !filter[k] || val(e, k) === filter[k]);
+    const needle = (filter.q || '').trim().toLowerCase()
+      , contains = e => !needle || e.raw.toLowerCase().includes(needle);
+    let rs = requests.filter(r => (!book || r.start.book === book) && pass(r.start) && r.events.some(contains))
+      , es = events.filter(e => (!book || e.book === book) && pass(e) && contains(e));
+    // Full lifecycle: every order touched in the spread window, shown from NEW through its last fill/cancel.
+    const touched = new Set(rs.map(r => r.order).filter(Boolean));
+    if (book && lifecycle) {
+        rs = [...touched].flatMap(o => o.requests).filter(r => pass(r.start));
+        const own = new Set([...touched].flatMap(o => o.events));
+        es = events.filter(e => (e.book === book || own.has(e)) && pass(e) && contains(e));
+    }
+    const xs = rs.map(r => latency(r, metric)).filter(x => x != null);
+    $('stats').innerHTML = [['Strategies', new Set(rs.map(r => r.start.strategy).filter(Boolean)).size], ['Requests', rs.length], ['Timed requests', xs.length], ['P95 · µs', distribution(xs).p95]].map( ([l,v]) => '<div class="stat"><small>' + l + '</small><strong>' + fmt(v) + '</strong></div>').join('');
+    $('tabs').innerHTML = ['Overview', 'Orders', 'Requests', 'Trades', 'Spreadbooks', 'Events'].map(v => '<button class="' + (v === view ? 'active' : '') + '">' + v + '</button>').join('');
+    $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => {
+        view = b.textContent;
+        if (view === 'Spreadbooks')
+            book = null;
+        page = 0;
+        draw()
+    }
+    );
+    const opts = $('options');
+    opts.replaceChildren();
+    if (book) {
+        const note = document.createElement('div');
+        note.textContent = 'Spread ' + book.spread + ' · ' + book.strategy + ' · ' + (book.previous ? 'after ' + book.previous.time : 'from session start') + ' through ' + book.time + ' · ' + book.file + '. Requests are grouped by start time. Event rows show the publication window. Linked responses may arrive later.';
+        const back = document.createElement('button');
+        back.textContent = 'Choose another spread';
+        back.onclick = () => {
+            book = null;
+            view = 'Spreadbooks';
+            page = 0;
+            draw()
+        }
+        ;
+        const mode = document.createElement('button');
+        mode.textContent = lifecycle ? 'Show only this spread window' : 'Show full order lifecycle';
+        mode.onclick = () => {
+            lifecycle = !lifecycle;
+            page = 0;
+            draw()
+        }
+        ;
+        if (lifecycle)
+            note.textContent += ' Full lifecycle: every order touched in this window is shown from NEW to fill or cancel; ● marks requests inside the window.';
+        opts.append(note, back, mode);
+    }
+    if (view === 'Spreadbooks') {
+        const field = document.createElement('label');
+        field.textContent = 'Find spread ID';
+        const input = document.createElement('input');
+        input.placeholder = 'Exact spread ID';
+        input.value = spreadQuery;
+        input.oninput = () => {
+            spreadQuery = input.value.trim();
+            page = 0;
+            draw();
+            $('options').querySelector('input').focus()
+        }
+        ;
+        field.append(input);
+        opts.append(field);
+    }
+    if (view === 'Overview' || view === 'Requests')
+        opts.append(select('Latency segment', ['End-to-end', 'First trade', 'Dispatch', 'Gateway round trip'], metric, v => {
+            metric = v;
+            page = 0;
+            draw()
+        }
+        ));
+    if (view === 'Overview')
+        opts.append(select('Group by', Object.values(labels), labels[group], v => {
+            group = Object.keys(labels).find(k => labels[k] === v);
+            page = 0;
+            draw()
+        }
+        ));
+    let cols, rows, cell;
+    if (view === 'Overview') {
+        const groups = new Map();
+        for (const r of rs) {
+            const k = val(r.start, group) || 'Unspecified';
+            if (!groups.has(k))
+                groups.set(k, []);
+            groups.get(k).push(r)
+        }
+        cols = [labels[group], 'Requests', 'Timed', 'Mean µs', 'P95 µs', 'Variance µs²', 'Min price', 'Max price', 'Price change'];
+        rows = [...groups].map( ([k,g]) => {
+            const times = g.map(r => latency(r, metric)).filter(x => x != null)
+              , d = distribution(times)
+              , prices = g.map(r => r.start.price).filter(p => p !== '' && Number.isFinite(+p)).map(Number)
+              , p = distribution(prices);
+            return [k, g.length, times.length, d.mean, d.p95, d.variance, p.min, p.max, p.min == null ? null : p.max - p.min]
+        }
+        ).sort( (a, b) => (b[4] ?? -1) - (a[4] ?? -1));
+        cell = r => r.map( (x, i) => i === 0 ? x : fmt(x));
+    } else if (view === 'Orders') {
+        cols = ['Order / trace', 'Strategy', 'Agent', 'Security', 'Side', 'Status', 'Filled / qty', 'Requests', 'Modifies', 'NEW → first fill µs', 'NEW → filled µs', 'First price', 'Last price', 'Price change', 'Last request', 'Source'];
+        rows = [...new Set(rs.map(r => r.order).filter(Boolean))].sort( (a, b) => a.requests[0].start.ns - b.requests[0].start.ns);
+        cell = o => {
+            const g = o.requests
+              , a = g[0].start
+              , b = g[g.length - 1].start;
+            return [o.id, a.strategy, a.agent, a.security, a.side, o.status, qtyText(o), g.length, g.filter(r => r.type === 'MODIFY').length, ...orderTimes(o), a.price, b.price, a.price && b.price ? fmt(+b.price - (+a.price)) : '—', b.type, a.file]
+        }
+        ;
+    } else if (view === 'Requests') {
+        const choose = document.createElement('button');
+        choose.textContent = 'Choose columns';
+        choose.onclick = chooseRequestColumns;
+        opts.append(choose);
+        const selected = requestFields.filter( ([name]) => visibleFields.has(name));
+        const life = book && lifecycle;
+        cols = ['Order / trace', ...(life ? ['Request type', 'In spread', 'Order status', 'Filled / qty'] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([name]) => name)];
+        rows = life ? rs.sort( (a, b) => a.order.requests[0].start.ns - b.order.requests[0].start.ns || a.start.ns - b.start.ns || a.start.line - b.start.line) : rs.sort( (a, b) => (latency(b, metric) ?? -1) - (latency(a, metric) ?? -1));
+        cell = r => [r.start.qt || r.start.cl || 'Inspect', ...(life ? [r.type, inWindow(r), r.order?.status, qtyText(r.order)] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([,read]) => read(r) ?? '—')];
+    } else if (view === 'Trades') {
+        cols = ['Source line', 'Time', 'Strategy', 'Agent', 'QT order', 'Requested price', 'Fill price', 'Fill − request', 'Quantity', 'Request to fill µs', 'Source'];
+        rows = es.filter(e => e.status === 'TRADE');
+        cell = e => {
+            const s = refRequest(e)?.start
+              , reference = Number(s?.price);
+            return [e.line, e.time, val(e, 'strategy') || s?.strategy, val(e, 'agent') || s?.agent, e.qt, s?.price, e.price, s?.price && reference !== 0 && e.price ? fmt(+e.price - reference) : '—', e.fillQty || e.qty, s ? fmt((e.ns - s.ns) / 1000) : '—', e.file]
+        }
+        ;
+    } else if (view === 'Spreadbooks') {
+        cols = ['Open spread', 'Strategy', 'Published at', 'Target', 'Previous publication', 'Source', 'Line'];
+        rows = events.filter(e => e.spread && (!filter.file || e.file === filter.file) && (!filter.strategy || e.strategy === filter.strategy) && (!spreadQuery || e.spread === spreadQuery) && contains(e));
+        cell = e => [e.spread, e.strategy, e.time, e.target, e.previous?.time || 'Session start', e.file, e.line];
+    } else {
+        cols = ['Source line', 'Time', 'Strategy', 'Agent', 'Event', 'Status', 'QT order', 'ClOrdID', 'Exchange order', 'Price', 'Logged variance', 'Source'];
+        rows = es.sort( (a, b) => (a.date || '').localeCompare(b.date || '') || (a.ns ?? Infinity) - (b.ns ?? Infinity) || a.line - b.line);
+        cell = e => [e.line, e.time, val(e, 'strategy'), val(e, 'agent'), e.tag, e.status, val(e, 'qt'), e.cl, e.ex, e.price, e.variance, e.file];
+    }
+    page = Math.max(0, Math.min(page, Math.ceil(rows.length / 75) - 1));
+    last = rows.slice(page * 75, page * 75 + 75);
+    $('results').innerHTML = '<table><thead><tr>' + cols.map(x => '<th>' + esc(x) + '</th>').join('') + '</tr></thead><tbody>' + last.map( (r, i) => '<tr>' + cell(r).map( (v, j) => '<td>' + (j === 0 && view !== 'Overview' ? '<button class="rowbtn" data-row="' + i + '">' + esc(v) + '</button>' : esc(v ?? '—')) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' + (!rows.length ? '<p>' + (!files.length ? 'Add a log file to begin.' : 'No matching rows for this view.') + '</p>' : '');
+    $('results').querySelectorAll('button').forEach(b => b.onclick = () => {
+        const r = last[+b.dataset.row];
+        if (view === 'Spreadbooks') {
+            book = r;
+            for (const k of Object.keys(filter))
+                delete filter[k];
+            filter.strategy = r.strategy;
+            filter.file = r.file;
+            view = 'Requests';
+            page = 0;
+            draw();
+            return
+        }
+        const items = view === 'Orders' ? r.events : view === 'Requests' ? (book && lifecycle && r.order ? r.order.events : r.events) : [r];
+        $('trace').textContent = items.map(e => e.file + ' · line ' + e.line + '\n' + e.raw).join('\n\n');
+        $('detail').showModal()
+    }
+    );
+    $('count').textContent = rows.length ? (page * 75 + 1) + '–' + Math.min(rows.length, (page + 1) * 75) + ' of ' + fmt(rows.length) : '0 rows';
+    $('prev').disabled = !page;
+    $('next').disabled = (page + 1) * 75 >= rows.length;
+}
+$('prev').onclick = () => {
+    page--;
+    draw()
+}
+;
+$('next').onclick = () => {
+    page++;
+    draw()
+}
+;
+$('close').onclick = () => $('detail').close();
+$('reset').onclick = () => {
+    Object.keys(filter).forEach(k => delete filter[k]);
+    book = null;
+    spreadQuery = '';
+    page = 0;
+    draw()
+}
+;
+$('add').onclick = () => $('picker').click();
+async function ingest(list) {
+    const errors = [];
+    for (const f of list) {
+        try {
+            const text = await f.text();
+            let name = f.name
+              , i = 2;
+            while (sources.has(name))
+                name = f.name + ' (' + (i++) + ')';
+            sources.set(name, parseFile(text, name))
+        } catch {
+            errors.push(f.name)
+        }
+    }
+    notice = errors.length ? 'Could not read ' + errors.join(', ') : '';
+    page = 0;
+    draw();
+}
+$('picker').onchange = async e => {
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    await ingest(files)
+}
+;
+const drop = $('drop');
+drop.ondragover = e => {
+    e.preventDefault();
+    drop.classList.add('drag')
+}
+;
+drop.ondragleave = () => drop.classList.remove('drag');
+drop.ondrop = e => {
+    e.preventDefault();
+    drop.classList.remove('drag');
+    ingest([...e.dataTransfer.files])
+}
+;
+$('demo').onclick = () => {
+    const name = 'Synthetic example.log';
+    if (sources.has(name))
+        return;
+    const logs = [];
+    for (let i = 0; i < 12; i++) {
+        const t = '11:25:' + String(10 + i).padStart(2, '0') + '.'
+          , id = String(801 + i)
+          , s = ['FS03_1010', 'FS03_1012', 'BOX_02'][i % 3]
+          , a = i % 2 ? 'SellAgentB' : 'BuyAgentA'
+          , type = ['NEW', 'NEW', 'MODIFY', 'CANCEL'][i % 4]
+          , price = 91.55 + (i % 4) * .05
+          , delay = [114250, 27500, 93000, 218000, 64000][i % 5];
+        logs.push(t + '000000000 [' + type + '_REQUEST] ' + s + ', Agent: ' + a + ', QT_OrderID: ' + id + ', ClOrdID: ' + id + ', SenderComp: 39664, SecurityID: 47904, Price: ' + price.toFixed(2) + ', Side: ' + (i % 2 ? 'SELL' : 'BUY') + ', Quantity: 10', t + '000002080 [EXCH_ORDER_REQUEST] ClOrdID: ' + id, t + String(delay).padStart(9, '0') + ' [EXCH_ORDER_RESPONSE] ClOrdID: ' + id + ', ExecStatus: ' + ({
+            NEW: 'PENDING',
+            MODIFY: 'MODIFIED',
+            CANCEL: 'CANCELLED'
+        }[type]));
+    }
+    // A spread publication followed by a MODIFY and two fills, so the full-lifecycle view has something to show.
+    logs.push('11:25:21.500000000 [INFO] FS03_1010 spreadId- 7 target- 0.15', '11:25:22.000000000 [MODIFY_REQUEST] FS03_1010, Agent: BuyAgentA, QT_OrderID: 801, ClOrdID: 901, SenderComp: 39664, SecurityID: 47904, Price: 91.60, Side: BUY, Quantity: 10', '11:25:22.000002100 [EXCH_ORDER_REQUEST] ClOrdID: 901', '11:25:22.000061000 [EXCH_ORDER_RESPONSE] ClOrdID: 901, ExecStatus: MODIFIED', '11:25:22.400000000 [INFO] FS03_1010 spreadId- 8 target- 0.10', '11:25:22.600000000 [EXCH_ORDER_RESPONSE] QT_OrderID: 801, ExecStatus: TRADE, Price: 91.60, LastQty: 4', '11:25:23.100000000 [EXCH_ORDER_RESPONSE] QT_OrderID: 801, ExecStatus: TRADE, Price: 91.59, LastQty: 6');
+    sources.set(name, parseFile(logs.join('\n'), name));
+    notice = 'Synthetic example loaded. Remove it before comparing production logs.';
+    draw()
+}
+;
+draw();
+
+document.getElementById('demo').click();
+</script>
+
+</html>
