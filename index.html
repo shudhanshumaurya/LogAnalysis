@@ -150,7 +150,9 @@ function parseFile(text,file){
   let matches=[...sets[0]].filter(r=>sets.every(s=>s.has(r))&&['strategy','agent','sender','exchange','security',...fields].every(k=>!e[k]||e[k]==='0'||!r.start[k]||r.start[k]==='0'||e[k]===r.start[k]));
   const stat=e.status||e.tag;
   const ack={NEW:['NEW','PENDING','REJECTED','NEW_REJECTED'],MODIFY:['MODIFIED','MODIFY_REJECTED'],CANCEL:['CANCELLED','CANCELED','CANCEL_REJECTED']};
-  const send=e.tag==='EXCH_ORDER_REQUEST';
+  // Exchange send: EXCH_ORDER_REQUEST (NEW), EXCH_MODIFY_REQUEST, EXCH_CANCEL_REQUEST.
+  const sendTag=/^EXCH_(ORDER|MODIFY|CANCEL)_REQUEST$/.exec(e.tag), send=!!sendTag;
+  if(sendTag&&sendTag[1]!=='ORDER')e.type=sendTag[1];
   const ackType=Object.keys(ack).find(t=>ack[t].includes(stat));
   if(send)matches=matches.filter(r=>!r.sent&&!r.ack&&(!e.type||r.type===e.type));
   else if(ackType)matches=matches.filter(r=>r.type===ackType);
@@ -212,6 +214,17 @@ function parseFile(text,file){
   if(e.initSpread)inits.set(JSON.stringify([e.date,e.strategy,e.initSpread]),e);
   if(e.spread){const k=JSON.stringify([e.date,e.strategy,e.spread]);e.init=inits.get(k)||null;inits.delete(k);e.from=e.init||e.previous||null}
  }
+ // Fills that completed a spread: the strategy's fills after its previous publication (any spread id)
+ // and up to this publication. The OMS publishes a spread right after its last leg fills.
+ const fillsBy=new Map();
+ for(const o of orders){const s=o.requests[0].start;for(const t of o.trades){const k=JSON.stringify([t.date,s.strategy]);if(!fillsBy.has(k))fillsBy.set(k,[]);fillsBy.get(k).push(t)}}
+ for(const list of fillsBy.values())list.sort(byTime);
+ for(const e of chronological){
+  if(!e.spread)continue;
+  const list=fillsBy.get(JSON.stringify([e.date,e.strategy]))||[];
+  e.fills=list.filter(t=>byTime(t,e)<=0&&(!e.previous||byTime(t,e.previous)>0));
+  e.fillOrders=[...new Set(e.fills.map(t=>t.order))];
+ }
  return {file,events,requests,orders,skipped,names};
 }
 function latency(r,metric){
@@ -259,7 +272,7 @@ const labels = {
 };
 let book = null
   , spreadQuery = ''
-  , lifecycle = true;
+  , lifecycle = 'filled';
 function gap(a, b) {
     return a && b && b.ns >= a.ns ? fmt((b.ns - a.ns) / 1000) : '—'
 }
@@ -281,12 +294,12 @@ function orderTimes(o) {
       , done = o.status.startsWith('Filled') ? o.trades[o.trades.length - 1] : null;
     return [gap(n, first), gap(n, done)];
 }
-const requestFields = [['Strategy', r => r.start.strategy], ['Agent', r => r.start.agent], ['Request type', r => r.type], ['OMS request', r => r.start.time], ['EXCH_ORDER_REQUEST', r => r.sent?.time], ['EXCH_ORDER_RESPONSE (first)', r => r.exchangeResponse?.time], ['PENDING_RESPONSE', r => r.pendingResponse?.time], ['UPDATE_RESPONSE (first)', r => r.updateResponse?.time], ['Request → exchange send µs', r => gap(r.start, r.sent)], ['Exchange round trip µs', r => gap(r.sent, r.exchangeResponse)], ['Exchange response → update µs', r => gap(r.exchangeResponse, r.updateResponse)], ['Request → update µs', r => gap(r.start, r.updateResponse)], ['Request → pending µs', r => gap(r.start, r.pendingResponse)], ['First update status', r => r.updateResponse?.status], ['Price', r => r.start.price], ['Ack status', r => r.ack?.status || 'Unmatched'], ['Selected latency µs', r => fmt(latency(r, metric))], ['ClOrdID', r => r.start.cl], ['Source', r => r.start.file]];
+const requestFields = [['Strategy', r => r.start.strategy], ['Agent', r => r.start.agent], ['Request type', r => r.type], ['OMS request', r => r.start.time], ['Exchange send', r => r.sent?.time], ['EXCH_ORDER_RESPONSE (first)', r => r.exchangeResponse?.time], ['PENDING_RESPONSE', r => r.pendingResponse?.time], ['UPDATE_RESPONSE (first)', r => r.updateResponse?.time], ['Request → exchange send µs', r => gap(r.start, r.sent)], ['Exchange round trip µs', r => gap(r.sent, r.exchangeResponse)], ['Exchange response → update µs', r => gap(r.exchangeResponse, r.updateResponse)], ['Request → update µs', r => gap(r.start, r.updateResponse)], ['Request → pending µs', r => gap(r.start, r.pendingResponse)], ['First update status', r => r.updateResponse?.status], ['Price', r => r.start.price], ['Ack status', r => r.ack?.status || 'Unmatched'], ['Selected latency µs', r => fmt(latency(r, metric))], ['ClOrdID', r => r.start.cl], ['Source', r => r.start.file]];
 let visibleFields = new Set(requestFields.slice(0, 12).map( ([name]) => name));
 try {
     const saved = JSON.parse(localStorage.getItem('oms.requestColumns.v1'));
     if (Array.isArray(saved))
-        visibleFields = new Set(saved)
+        visibleFields = new Set(saved.map(x => x === 'EXCH_ORDER_REQUEST' ? 'Exchange send' : x))
 } catch {}
 function chooseRequestColumns() {
     const dialog = $('columnDialog')
@@ -380,11 +393,13 @@ function draw() {
       , contains = e => !needle || e.raw.toLowerCase().includes(needle);
     let rs = requests.filter(r => (!book || inSpread(r.start, book)) && pass(r.start) && r.events.some(contains))
       , es = events.filter(e => (!book || inSpread(e, book)) && pass(e) && contains(e));
-    // Full lifecycle: every order touched in the spread window, shown from NEW through its last fill/cancel.
+    // filled: only the orders whose fills completed the spread, each from NEW to fill.
+    // all: every order with a request in the spread window, each from NEW to fill or cancel.
     const touched = new Set(rs.map(r => r.order).filter(Boolean));
-    if (book && lifecycle) {
-        rs = [...touched].flatMap(o => o.requests).filter(r => pass(r.start));
-        const own = new Set([...touched].flatMap(o => o.events));
+    if (book && lifecycle !== 'window') {
+        const os = lifecycle === 'filled' ? new Set(book.fillOrders || []) : touched;
+        rs = [...os].flatMap(o => o.requests).filter(r => pass(r.start));
+        const own = new Set([...os].flatMap(o => o.events));
         es = events.filter(e => (inSpread(e, book) || own.has(e)) && pass(e) && contains(e));
     }
     const xs = rs.map(r => latency(r, metric)).filter(x => x != null);
@@ -412,16 +427,19 @@ function draw() {
             draw()
         }
         ;
-        const mode = document.createElement('button');
-        mode.textContent = lifecycle ? 'Show only this spread window' : 'Show full order lifecycle';
-        mode.onclick = () => {
-            lifecycle = !lifecycle;
+        const modes = {
+            filled: 'Orders that completed the spread',
+            all: 'All orders in the spread window',
+            window: 'Requests in the window only'
+        };
+        const mode = select('Show', Object.values(modes), modes[lifecycle], v => {
+            lifecycle = Object.keys(modes).find(k => modes[k] === v);
             page = 0;
             draw()
         }
-        ;
-        if (lifecycle)
-            note.textContent += ' Full lifecycle: every order touched in this window is shown from NEW to fill or cancel; ● marks requests inside the window.';
+        );
+        const legs = book.fillOrders || [];
+        note.textContent += lifecycle === 'filled' ? ' Showing the ' + legs.length + ' order' + (legs.length === 1 ? '' : 's') + ' filled after the previous ' + book.strategy + ' publication' + (book.previous ? ' (' + book.previous.time + ')' : '') + ' and before this one, each from NEW to fill.' : lifecycle === 'all' ? ' Showing every order with a request in the window, from NEW to fill or cancel; ● marks requests inside the window.' : '';
         opts.append(note, back, mode);
     }
     if (view === 'Spreadbooks') {
@@ -489,10 +507,11 @@ function draw() {
         choose.onclick = chooseRequestColumns;
         opts.append(choose);
         const selected = requestFields.filter( ([name]) => visibleFields.has(name));
-        const life = book && lifecycle;
-        cols = ['Order / trace', ...(life ? ['Request type', 'In spread', 'Order status', 'Filled / qty'] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([name]) => name)];
+        const life = book && lifecycle !== 'window';
+        const lastFill = o => o?.trades[o.trades.length - 1];
+        cols = ['Order / trace', ...(life ? ['Request type', 'In spread', 'Order status', 'Filled / qty', 'Fill time', 'Fill price'] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([name]) => name)];
         rows = life ? rs.sort( (a, b) => a.order.requests[0].start.ns - b.order.requests[0].start.ns || a.start.ns - b.start.ns || a.start.line - b.start.line) : rs.sort( (a, b) => (latency(b, metric) ?? -1) - (latency(a, metric) ?? -1));
-        cell = r => [r.start.qt || r.start.cl || 'Inspect', ...(life ? [r.type, inWindow(r), r.order?.status, qtyText(r.order)] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([,read]) => read(r) ?? '—')];
+        cell = r => [r.start.qt || r.start.cl || 'Inspect', ...(life ? [r.type, inWindow(r), r.order?.status, qtyText(r.order), lastFill(r.order)?.time, lastFill(r.order)?.price] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([,read]) => read(r) ?? '—')];
     } else if (view === 'Trades') {
         cols = ['Source line', 'Time', 'Strategy', 'Agent', 'QT order', 'Requested price', 'Fill price', 'Fill − request', 'Quantity', 'Request to fill µs', 'Source'];
         rows = es.filter(e => e.status === 'TRADE' && (!e.order || e.order.trades.includes(e)));
@@ -503,9 +522,9 @@ function draw() {
         }
         ;
     } else if (view === 'Spreadbooks') {
-        cols = ['Open spread', 'Strategy', 'Published at', 'Target', 'Initialized at', 'Open for ms', 'Source', 'Line'];
+        cols = ['Open spread', 'Strategy', 'Published at', 'Target', 'Legs filled', 'First leg fill → publish µs', 'Initialized at', 'Open for ms', 'Source', 'Line'];
         rows = events.filter(e => e.spread && (!filter.file || e.file === filter.file) && (!filter.strategy || e.strategy === filter.strategy) && (!spreadQuery || e.spread === spreadQuery) && contains(e));
-        cell = e => [e.spread, e.strategy, e.time, e.target, e.init?.time || '—', e.init && e.ns >= e.init.ns ? fmt((e.ns - e.init.ns) / 1e6) : '—', e.file, e.line];
+        cell = e => [e.spread, e.strategy, e.time, e.target, (e.fillOrders || []).length, e.fills?.length ? fmt((e.ns - e.fills[0].ns) / 1000) : '—', e.init?.time || '—', e.init && e.ns >= e.init.ns ? fmt((e.ns - e.init.ns) / 1e6) : '—', e.file, e.line];
     } else {
         cols = ['Source line', 'Time', 'Strategy', 'Agent', 'Event', 'Status', 'QT order', 'ClOrdID', 'Exchange order', 'Price', 'Logged variance', 'Source'];
         rows = es.sort( (a, b) => (a.date || '').localeCompare(b.date || '') || (a.ns ?? Infinity) - (b.ns ?? Infinity) || a.line - b.line);
@@ -527,7 +546,7 @@ function draw() {
             draw();
             return
         }
-        const items = view === 'Orders' ? r.events : view === 'Requests' ? (book && lifecycle && r.order ? r.order.events : r.events) : [r];
+        const items = view === 'Orders' ? r.events : view === 'Requests' ? (book && lifecycle !== 'window' && r.order ? r.order.events : r.events) : [r];
         $('trace').textContent = items.map(e => e.file + ' · line ' + e.line + '\n' + e.raw).join('\n\n');
         $('detail').showModal()
     }
