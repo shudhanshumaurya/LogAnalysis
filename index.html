@@ -116,6 +116,8 @@ function parseFile(text,file){
    e.strategy=spread?.[1]||body.match(/^Strategy:\s*([^\s,]+)/i)?.[1]||'';
    e.agent=body.match(/for instance:\s*([^\s,|]+)/i)?.[1]||'';
    if(spread){e.spread=spread[2];e.target=spread[3]}
+   const init=body.match(/^([^\s:]+): Initialized spread id=(\d+)/i);
+   if(init){e.strategy=init[1];e.initSpread=init[2]}
   }
   e.status=(kv.execstatus||kv.orderstatus||'').toUpperCase();e.type=(kv.requesttype||'').toUpperCase();
  });
@@ -176,7 +178,9 @@ function parseFile(text,file){
  for(const o of orders){
   o.events=[...new Set([...o.requests.flatMap(r=>r.events),...o.extra])].sort(byTime);
   o.newReq=o.requests.find(r=>r.type==='NEW')||null;
-  o.trades=o.events.filter(e=>e.status==='TRADE');
+  // Each fill is logged twice (EXCH_ORDER_RESPONSE and UPDATE_RESPONSE); count the exchange copy when present.
+  const allTrades=o.events.filter(e=>e.status==='TRADE'), exchTrades=allTrades.filter(e=>e.tag==='EXCH_ORDER_RESPONSE');
+  o.trades=exchTrades.length?exchTrades:allTrades;
   o.filled=o.trades.reduce((s,e)=>s+(Number(e.fillQty)||0),0);
   const sized=o.requests.filter(r=>r.type!=='CANCEL'&&Number(r.start.qty)>0);
   o.qty=sized.length?Number(sized[sized.length-1].start.qty):null;
@@ -199,6 +203,14 @@ function parseFile(text,file){
    nextBook.set(key,e);
   }
   e.book=nextBook.get(key);
+ }
+ // A spread's window runs from "<strategy>: Initialized spread id=N" to "<strategy> spreadId- N".
+ // Spreads of one strategy can overlap (e.g. a buy-side and a sell-side spread), so windows are not back-to-back.
+ const inits=new Map();
+ for(const e of chronological){
+  if(!e.strategy)continue;
+  if(e.initSpread)inits.set(JSON.stringify([e.date,e.strategy,e.initSpread]),e);
+  if(e.spread){const k=JSON.stringify([e.date,e.strategy,e.spread]);e.init=inits.get(k)||null;inits.delete(k);e.from=e.init||e.previous||null}
  }
  return {file,events,requests,orders,skipped,names};
 }
@@ -252,7 +264,10 @@ function gap(a, b) {
     return a && b && b.ns >= a.ns ? fmt((b.ns - a.ns) / 1000) : '—'
 }
 const qtyText = o => o ? fmt(o.filled) + ' / ' + (o.qty == null ? '?' : fmt(o.qty)) : '—';
-const inWindow = r => book && r.start.book === book ? '● ' + book.spread : '';
+const strategyOf = e => e.strategy || e.owner?.start.strategy || e.order?.requests[0].start.strategy || '';
+// Inside a spread: same file, day and strategy, between its "Initialized spread id" line and its publication.
+const inSpread = (e, b) => e.file === b.file && e.date === b.date && e.ns != null && e.ns <= b.ns && (!b.from || e.ns >= b.from.ns) && strategyOf(e) === b.strategy;
+const inWindow = r => book && inSpread(r.start, book) ? '● ' + book.spread : '';
 // Reference request for a fill: the request that owns it, else the last request of its order before the fill.
 function refRequest(e) {
     if (e.owner)
@@ -363,14 +378,14 @@ function draw() {
     const pass = e => Object.keys(labels).every(k => !filter[k] || val(e, k) === filter[k]);
     const needle = (filter.q || '').trim().toLowerCase()
       , contains = e => !needle || e.raw.toLowerCase().includes(needle);
-    let rs = requests.filter(r => (!book || r.start.book === book) && pass(r.start) && r.events.some(contains))
-      , es = events.filter(e => (!book || e.book === book) && pass(e) && contains(e));
+    let rs = requests.filter(r => (!book || inSpread(r.start, book)) && pass(r.start) && r.events.some(contains))
+      , es = events.filter(e => (!book || inSpread(e, book)) && pass(e) && contains(e));
     // Full lifecycle: every order touched in the spread window, shown from NEW through its last fill/cancel.
     const touched = new Set(rs.map(r => r.order).filter(Boolean));
     if (book && lifecycle) {
         rs = [...touched].flatMap(o => o.requests).filter(r => pass(r.start));
         const own = new Set([...touched].flatMap(o => o.events));
-        es = events.filter(e => (e.book === book || own.has(e)) && pass(e) && contains(e));
+        es = events.filter(e => (inSpread(e, book) || own.has(e)) && pass(e) && contains(e));
     }
     const xs = rs.map(r => latency(r, metric)).filter(x => x != null);
     $('stats').innerHTML = [['Strategies', new Set(rs.map(r => r.start.strategy).filter(Boolean)).size], ['Requests', rs.length], ['Timed requests', xs.length], ['P95 · µs', distribution(xs).p95]].map( ([l,v]) => '<div class="stat"><small>' + l + '</small><strong>' + fmt(v) + '</strong></div>').join('');
@@ -387,7 +402,7 @@ function draw() {
     opts.replaceChildren();
     if (book) {
         const note = document.createElement('div');
-        note.textContent = 'Spread ' + book.spread + ' · ' + book.strategy + ' · ' + (book.previous ? 'after ' + book.previous.time : 'from session start') + ' through ' + book.time + ' · ' + book.file + '. Requests are grouped by start time. Event rows show the publication window. Linked responses may arrive later.';
+        note.textContent = 'Spread ' + book.spread + ' · ' + book.strategy + ' · ' + (book.init ? 'initialized ' + book.init.time : book.previous ? 'after ' + book.previous.time + ' (no Initialized line found)' : 'from session start') + ' through ' + book.time + ' · ' + book.file + '. Requests are grouped by start time. Event rows show the publication window. Linked responses may arrive later.';
         const back = document.createElement('button');
         back.textContent = 'Choose another spread';
         back.onclick = () => {
@@ -480,7 +495,7 @@ function draw() {
         cell = r => [r.start.qt || r.start.cl || 'Inspect', ...(life ? [r.type, inWindow(r), r.order?.status, qtyText(r.order)] : []), ...selected.filter( ([name]) => !(life && name === 'Request type')).map( ([,read]) => read(r) ?? '—')];
     } else if (view === 'Trades') {
         cols = ['Source line', 'Time', 'Strategy', 'Agent', 'QT order', 'Requested price', 'Fill price', 'Fill − request', 'Quantity', 'Request to fill µs', 'Source'];
-        rows = es.filter(e => e.status === 'TRADE');
+        rows = es.filter(e => e.status === 'TRADE' && (!e.order || e.order.trades.includes(e)));
         cell = e => {
             const s = refRequest(e)?.start
               , reference = Number(s?.price);
@@ -488,9 +503,9 @@ function draw() {
         }
         ;
     } else if (view === 'Spreadbooks') {
-        cols = ['Open spread', 'Strategy', 'Published at', 'Target', 'Previous publication', 'Source', 'Line'];
+        cols = ['Open spread', 'Strategy', 'Published at', 'Target', 'Initialized at', 'Open for ms', 'Source', 'Line'];
         rows = events.filter(e => e.spread && (!filter.file || e.file === filter.file) && (!filter.strategy || e.strategy === filter.strategy) && (!spreadQuery || e.spread === spreadQuery) && contains(e));
-        cell = e => [e.spread, e.strategy, e.time, e.target, e.previous?.time || 'Session start', e.file, e.line];
+        cell = e => [e.spread, e.strategy, e.time, e.target, e.init?.time || '—', e.init && e.ns >= e.init.ns ? fmt((e.ns - e.init.ns) / 1e6) : '—', e.file, e.line];
     } else {
         cols = ['Source line', 'Time', 'Strategy', 'Agent', 'Event', 'Status', 'QT order', 'ClOrdID', 'Exchange order', 'Price', 'Logged variance', 'Source'];
         rows = es.sort( (a, b) => (a.date || '').localeCompare(b.date || '') || (a.ns ?? Infinity) - (b.ns ?? Infinity) || a.line - b.line);
